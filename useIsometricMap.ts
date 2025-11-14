@@ -198,7 +198,7 @@ export const useIsometricMap = ({ dimensions, grid, worldParams, zoomScale, mapO
             }
             tilesToMakeSand.forEach(({r, c}) => {
                 // Also check elevation to prevent deep water from having sand "walls"
-                if(tileData[r][c].elevation < 20) {
+                if(tileData[r][c].elevation < 30) {
                     tileData[r][c].biome = sandBiomeIndex;
                 }
             });

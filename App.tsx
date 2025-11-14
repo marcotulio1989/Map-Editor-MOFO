@@ -4,12 +4,6 @@ import type { Dimensions, Grid, WorldParams, MapOffset } from './types';
 import ControlPanel from './ControlPanel';
 import InputGroup from './InputGroup';
 import SliderGroup from './SliderGroup';
-import { GoogleGenAI, type Chat } from '@google/genai';
-
-interface ChatMessage {
-    role: 'user' | 'model';
-    text: string;
-}
 
 const describeWorld = (params: WorldParams): string => {
     const { terrainScale, seaLevel, moistureScale, aridity, elevationAmplitude, seed } = params;
@@ -46,13 +40,6 @@ const App: React.FC = () => {
     const [mapOffset, setMapOffset] = useState<MapOffset>({ x: 0, y: 0 });
 
     const mapCanvasRef = useRef<HTMLCanvasElement>(null);
-    const chatHistoryRef = useRef<HTMLDivElement>(null);
-    
-    const [chat, setChat] = useState<Chat | null>(null);
-    const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
-    const [chatInput, setChatInput] = useState('');
-    const [isGenerating, setIsGenerating] = useState(false);
-    const [error, setError] = useState<string | null>(null);
 
     useIsometricMap({
         dimensions,
@@ -62,12 +49,6 @@ const App: React.FC = () => {
         mapOffset,
         mapCanvasRef
     });
-
-    useEffect(() => {
-        if (chatHistoryRef.current) {
-            chatHistoryRef.current.scrollTop = chatHistoryRef.current.scrollHeight;
-        }
-    }, [chatHistory]);
 
     const handleDimensionChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const { id, value } = e.target;
@@ -85,58 +66,6 @@ const App: React.FC = () => {
             ...prev, 
             [id]: id === 'seed' ? value : parseFloat(value) 
         }));
-    };
-
-    const handleGenerateStory = async () => {
-        setIsGenerating(true);
-        setError(null);
-        setChatHistory([]);
-        setChat(null);
-
-        try {
-            if (!process.env.API_KEY) {
-                throw new Error("API key is missing. Please ensure it is configured correctly.");
-            }
-            const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-            const newChat = ai.chats.create({ model: 'gemini-2.5-flash' });
-            setChat(newChat);
-
-            const prompt = describeWorld(worldParams);
-            const response = await newChat.sendMessage({ message: prompt });
-            
-            setChatHistory([{ role: 'model', text: response.text }]);
-        } catch (e) {
-            console.error(e);
-            const errorMessage = e instanceof Error ? e.message : "An unknown error occurred.";
-            setError(`Failed to generate story. ${errorMessage}`);
-            setChat(null);
-        } finally {
-            setIsGenerating(false);
-        }
-    };
-
-    const handleSendChatMessage = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!chatInput.trim() || !chat || isGenerating) return;
-
-        const text = chatInput;
-        setChatInput('');
-        setChatHistory(prev => [...prev, { role: 'user', text }]);
-        setIsGenerating(true);
-        setError(null);
-
-        try {
-            const response = await chat.sendMessage({ message: text });
-            setChatHistory(prev => [...prev, { role: 'model', text: response.text }]);
-        } catch (e) {
-            console.error(e);
-            const errorMessage = e instanceof Error ? e.message : "An unknown error occurred.";
-            setError(`Failed to get response. ${errorMessage}`);
-            // Remove the user's message if the call fails
-            setChatHistory(prev => prev.slice(0, -1));
-        } finally {
-            setIsGenerating(false);
-        }
     };
     
     return (
@@ -181,72 +110,6 @@ const App: React.FC = () => {
                         className="col-span-2 sm:col-span-3 md:col-span-5"
                     />
                 </ControlPanel>
-
-                <ControlPanel title="World Story">
-                    <div className="col-span-full flex flex-col space-y-2">
-                        <button 
-                            onClick={handleGenerateStory} 
-                            disabled={isGenerating}
-                            className="w-full px-4 py-2 bg-purple-600 text-white rounded-md shadow-lg hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-opacity-50 transition-colors disabled:bg-gray-500 disabled:cursor-not-allowed flex items-center justify-center"
-                            aria-live="polite"
-                        >
-                            {isGenerating && !chat ? (
-                                <>
-                                    <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                    </svg>
-                                    Generating...
-                                </>
-                            ) : (
-                                chat ? '✨ Start New World Story' : '✨ Generate World Story with Gemini'
-                            )}
-                        </button>
-                        
-                        {chatHistory.length > 0 && (
-                            <div ref={chatHistoryRef} className="h-64 overflow-y-auto flex flex-col space-y-4 p-2 border border-gray-700 rounded-lg bg-gray-900/50">
-                                {chatHistory.map((msg, index) => (
-                                    <div key={index} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                                        <div className={`p-3 rounded-lg max-w-xl ${msg.role === 'user' ? 'bg-blue-600' : 'bg-gray-700'}`}>
-                                            <p className={`whitespace-pre-wrap ${msg.role === 'user' ? 'text-white' : 'text-gray-200 font-serif'}`}>{msg.text}</p>
-                                        </div>
-                                    </div>
-                                ))}
-                                {isGenerating && chat && (
-                                    <div className="flex justify-start">
-                                        <div className="p-3 rounded-lg bg-gray-700">
-                                            <p className="text-gray-400 animate-pulse">Thinking...</p>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        )}
-
-                        {error && <p className="text-red-400 text-sm" role="alert">{error}</p>}
-                        
-                        {chat && (
-                            <form onSubmit={handleSendChatMessage} className="flex space-x-2 mt-2">
-                                <input 
-                                    type="text" 
-                                    value={chatInput}
-                                    onChange={(e) => setChatInput(e.target.value)}
-                                    className="flex-grow p-2 border border-gray-600 bg-gray-700 text-white rounded text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-                                    placeholder="Ask a follow-up question..."
-                                    disabled={isGenerating}
-                                    aria-label="Chat input"
-                                />
-                                <button 
-                                    type="submit" 
-                                    disabled={isGenerating || !chatInput.trim()}
-                                    className="px-4 py-2 bg-blue-600 text-white rounded-md shadow-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-50 transition-colors disabled:bg-gray-500 disabled:cursor-not-allowed"
-                                >
-                                    Send
-                                </button>
-                            </form>
-                        )}
-                    </div>
-                </ControlPanel>
-
 
                  <div className="w-full bg-gray-800 border border-gray-700 p-4 rounded-lg shadow-lg flex flex-col md:flex-row items-center gap-4">
                      <div className="flex-grow w-full md:w-auto">
